@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Yoga Assistant Pro</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+    <script
+      src="https://kit.fontawesome.com/your-font-awesome-kit-code.js"
+      crossorigin="anonymous"
+    ></script>
+
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
+    />
+  </head>
+  <body>
+    <div class="main-container">
+      <div class="video-reference-panel">
+        <h2 class="section-title">Eva Yoga Instructor</h2>
+
+        <div class="panel-content">
+          <div class="video-wrapper">
+            <img
+              id="camera-feed"
+              src="{{ url_for('video_feed') }}"
+              alt="Live Yoga Pose Detection Stream"
+            />
+          </div>
+
+          <div class="reference-controls-column">
+    
+    <div class="reference-wrapper">
+        <h3>Current Pose Reference</h3>
+        <img
+            id="pose-reference"
+            src="{{ url_for('static', filename='pose_ref_mountain.jpg') }}"
+            alt="Reference Pose Image"
+        />
+        <p id="current-pose-name">Mountain Pose</p>
+    </div>
+
+    <div class="ai-instructor-panel">
+        <p id="instructor-text">
+            Welcome to your session. Settle into the space, breathe in deep, and prepare to begin.
+        </p>
+    </div>
+
+    <div id="countdown-display" class="countdown-value">
+        <span id="timer-display">00:15</span>
+    </div>
+
+</div>
+
+      <div class="stats-bar">
+    <h2 class="section-title">Session Stats</h2>
+
+    <div class="stats-row">
+        <div class="stat-card compact-metric">
+            <h4>Total Time</h4>
+            <p id="summary-time" class="stat-value small-value">00:00:00</p>
+        </div>
+        <div class="stat-card compact-metric">
+            <h4>Exercises Done</h4>
+            <p id="stats-done" class="stat-value small-value">0 / 4</p>
+        </div>
+    </div>
+
+    <div class="stat-card full-width-card">
+        <h4>Overall Progress</h4>
+        <div class="progress-container">
+            <div
+                id="progress-bar"
+                class="progress-bar"
+                style="width: 0%"
+            ></div>
+        </div>
+        <p><span id="progress-percentage-text">0%</span> Complete</p>
+    </div>
+
+    <div class="stats-row">
+        <div class="stat-card compact-metric">
+            <h4>Avg. Grade</h4>
+            <p id="summary-grade" class="stat-value small-value">N/A</p>
+        </div>
+        <div class="stat-card compact-metric">
+            <h4>Max Conf.</h4>
+            <p id="summary-conf" class="stat-value small-value">0.00</p>
+        </div>
+    </div>
+    
+    <div class="stat-card session-summary full-width-card">
+        <h4>Best Performed Pose</h4>
+        <p class="best-pose-detail">
+            <span id="best-pose-name">None Yet</span>
+        </p>
+        <p class="best-pose-detail sub-detail">
+            Confidence: <span id="best-pose-confidence">0.00</span>
+        </p>
+    </div>
+</div>
+
+    <script
+      src="https://kit.fontawesome.com/your-font-awesome-kit-code.js"
+      crossorigin="anonymous"
+    ></script>
+    <script>
+     // index.html Script (Auto-Start, AI Instructor Cues)
+
+// ======================================
+// 1. STATS AND COUNTERS INITIALIZATION
+// ======================================
+
+const EXERCISE_DURATION = 15; // Set the countdown duration in seconds
+
+const POSE_REFERENCES = [
+    { name: "Mountain Pose", image: "{{ url_for('static', filename='pose_ref_mountain.jpg') }}" },
+    { name: "Warrior II", image: "{{ url_for('static', filename='pose_ref_warrior2.jpg') }}" },
+    { name: "Tree Pose", image: "{{ url_for('static', filename='pose_ref_tree.jpg') }}" },
+    { name: "Downward Dog", image: "{{ url_for('static', filename='pose_ref_downwarddog.jpg') }}" }
+];
+
+// NEW: AI Instructor Cues (Messages are tied to the 15s duration)
+const INSTRUCTOR_CUES = [
+    "Settle into the posture, focusing on your alignment.", // 15s
+    "Find your grounding. Press down through your feet.", // 12s
+    "Inhale deeply, expanding your rib cage.", // 9s
+    "Exhale slowly, letting go of any tension.", // 6s
+    "Hold steady. Just three more seconds...", // 3s
+];
+
+let currentPoseIndex = 0;
+let totalExercises = POSE_REFERENCES.length;
+let exercisesDone = 0;
+let timeRemaining = EXERCISE_DURATION;
+let timerInterval;
+let totalTimeElapsedSeconds = 0;
+let isTimerActive = false;
+let isMusicOn = true; 
+
+// Metrics and DOM Elements (same as before)
+let totalConfidenceSum = 0;
+let maxConfidence = 0;
+let bestPoseName = 'None Yet';
+let bestPoseConfidence = 0.00;
+
+const timerDisplay = document.getElementById("timer-display");
+const musicBtn = document.getElementById("music-btn");
+const instructorTextEl = document.getElementById("instructor-text"); // NEW Element
+const statsDoneEl = document.getElementById("stats-done");
+const progressBarEl = document.getElementById("progress-bar");
+const progressPercentageTextEl = document.getElementById("progress-percentage-text");
+const summaryTimeEl = document.getElementById("summary-time");
+const summaryGradeEl = document.getElementById("summary-grade");
+const summaryConfEl = document.getElementById("summary-conf");
+const poseReferenceEl = document.getElementById("pose-reference");
+const currentPoseNameEl = document.getElementById("current-pose-name");
+const bestPoseNameEl = document.getElementById("best-pose-name");
+const bestPoseConfidenceEl = document.getElementById("best-pose-confidence");
+
+
+// --- Helper Functions (formatTime, updateStatsBar, updateOverallTimeDisplay remain the same) ---
+
+function formatTime(totalSeconds) {
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    
+    const h = (hours < 10 ? "0" : "") + hours;
+    const m = (minutes < 10 ? "0" : "") + minutes;
+    const s = (seconds < 10 ? "0" : "") + seconds;
+    
+    return { h, m, s, display: `${m}:${s}` };
+}
+
+function updateStatsBar(currentConfidence = 0.0) {
+    statsDoneEl.textContent = `${exercisesDone} / ${totalExercises}`;
+
+    let progressPercentage = (exercisesDone / totalExercises) * 100;
+    progressBarEl.style.width = `${progressPercentage}%`;
+    progressPercentageTextEl.textContent = `${Math.round(progressPercentage)}%`;
+    
+    if (currentConfidence > maxConfidence) {
+        maxConfidence = currentConfidence;
+        summaryConfEl.textContent = maxConfidence.toFixed(2);
+    }
+    
+    const avgConfidence = exercisesDone > 0 ? (totalConfidenceSum / exercisesDone) : 0;
+    summaryGradeEl.textContent = avgConfidence.toFixed(2);
+
+    if (currentConfidence > bestPoseConfidence) {
+        bestPoseConfidence = currentConfidence;
+        bestPoseName = POSE_REFERENCES[currentPoseIndex].name;
+        bestPoseNameEl.textContent = bestPoseName;
+        bestPoseConfidenceEl.textContent = bestPoseConfidence.toFixed(2);
+    }
+}
+
+function updateOverallTimeDisplay() {
+    const formattedTime = formatTime(totalTimeElapsedSeconds);
+    summaryTimeEl.textContent = `${formattedTime.h}:${formattedTime.m}:${formattedTime.s}`;
+}
+
+
+// ======================================
+// 2. CORE COUNTDOWN LOGIC & CUES
+// ======================================
+
+function updateInstructorCues(remaining) {
+    // Logic to select the cue based on time remaining in the 15s cycle
+    if (remaining === 15) {
+        instructorTextEl.textContent = `Focus on setting up your ${POSE_REFERENCES[currentPoseIndex].name}. Deep breath in.`;
+    } else if (remaining === 12) {
+        instructorTextEl.textContent = INSTRUCTOR_CUES[1];
+    } else if (remaining === 9) {
+        instructorTextEl.textContent = INSTRUCTOR_CUES[2];
+    } else if (remaining === 6) {
+        instructorTextEl.textContent = INSTRUCTOR_CUES[3];
+    } else if (remaining === 3) {
+        instructorTextEl.textContent = INSTRUCTOR_CUES[4];
+    } else if (remaining === 1) {
+        instructorTextEl.textContent = "Prepare for your transition. Last breath in the pose.";
+    }
+    
+    // NOTE: For text-to-speech (TTS), you would trigger the voice API call here
+    // e.g., speakText(instructorTextEl.textContent);
+}
+
+function tick() {
+    timeRemaining--;
+    totalTimeElapsedSeconds++;
+
+    // SIMULATION (0.85 to 0.99 confidence)
+    const currentConfidence = 0.85 + Math.random() * 0.14; 
+    
+    // Update displays
+    timerDisplay.innerHTML = formatTime(timeRemaining).display;
+    updateOverallTimeDisplay();
+    updateStatsBar(currentConfidence);
+    updateInstructorCues(timeRemaining); // Update the spoken guidance
+
+    if (timeRemaining <= 0) {
+        clearInterval(timerInterval);
+        totalConfidenceSum += currentConfidence;
+        nextExercise();
+    }
+}
+
+function startCountdown() {
+    isTimerActive = true;
+    timerInterval = setInterval(tick, 1000);
+}
+
+function nextExercise() {
+    if (exercisesDone < totalExercises) {
+        exercisesDone++;
+    }
+
+    currentPoseIndex++; 
+
+    if (currentPoseIndex < totalExercises) {
+        // Reset and automatically start countdown for the NEW pose
+        const nextPose = POSE_REFERENCES[currentPoseIndex];
+        poseReferenceEl.src = nextPose.image;
+        currentPoseNameEl.textContent = nextPose.name;
+        
+        timeRemaining = EXERCISE_DURATION; // Reset time
+        updateStatsBar(); 
+        startCountdown(); // Auto-start next countdown
+    } else {
+        // Session complete!
+        clearInterval(timerInterval);
+        timerDisplay.textContent = '00:00';
+        currentPoseNameEl.textContent = "Session Complete! Well Done.";
+        instructorTextEl.textContent = "Wonderful practice! Gently bring your awareness back to the room. Session complete.";
+        updateStatsBar(); 
+    }
+}
+
+
+// ======================================
+// 3. EVENT HANDLERS & INITIALIZATION
+// ======================================
+
+// Music Toggle Logic (Same as before)
+musicBtn.addEventListener("click", () => {
+    isMusicOn = !isMusicOn;
+    musicBtn.classList.toggle("music-active");
+
+    if (isMusicOn) {
+        musicBtn.innerHTML = '<i class="fas fa-music"></i> Music ON';
+        musicBtn.style.backgroundColor = 'var(--color-secondary-teal)'; 
+        musicBtn.style.color = 'var(--color-background-dark)';
+    } else {
+        musicBtn.innerHTML = '<i class="fas fa-volume-off"></i> Music OFF';
+        musicBtn.style.backgroundColor = 'var(--color-card-dark)'; 
+        musicBtn.style.color = 'var(--color-text-light)';
+    }
+});
+
+
+// Initial Setup
+(function initialize() {
+    // 1. Initial Pose Setup
+    const initialPose = POSE_REFERENCES[currentPoseIndex];
+    currentPoseNameEl.textContent = initialPose.name;
+    poseReferenceEl.src = initialPose.image;
+
+    // 2. Initial Timer Display and Cues
+    timeRemaining = EXERCISE_DURATION; // Ensure reset to 15
+    timerDisplay.innerHTML = formatTime(timeRemaining).display;
+    instructorTextEl.textContent = "Welcome to your session. Settle into the space, breathe in deep, and prepare to begin.";
+    
+    // 3. Initial Stats Update
+    updateStatsBar();
+    updateOverallTimeDisplay();
+    
+    // 4. AUTO-START THE SESSION
+    // Small delay before start to let the user settle and read the welcome message
+    setTimeout(startCountdown, 3000); 
+})();
+      
+    </script>
+  </body>
+</html>
